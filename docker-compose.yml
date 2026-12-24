@@ -1,0 +1,112 @@
+name: hoproute
+
+services:
+  neo4j:
+    image: neo4j:2026.10.2
+    container_name: hoproute-neo4j
+    ports:
+      - "${NEO4J_HTTP_PORT:-7474}:7474"
+      - "${NEO4J_BOLT_PORT:-7687}:7687"
+    environment:
+      NEO4J_AUTH: "${NEO4J_USER:-neo4j}/${NEO4J_PASSWORD:-hoproute_dev_pw}"
+      NEO4J_PLUGINS: '["apoc"]'
+      NEO4J_server_memory_heap_initial__size: "512m"
+      NEO4J_server_memory_heap_max__size: "1G"
+    volumes:
+      - neo4j_data:/data
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "cypher-shell -u ${NEO4J_USER:-neo4j} -p ${NEO4J_PASSWORD:-hoproute_dev_pw} 'RETURN 1' >/dev/null 2>&1 || exit 1",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 25s
+    networks:
+      - hoproute-net
+
+  qdrant:
+    image: qdrant/qdrant:v1.20.3
+    container_name: hoproute-qdrant
+    ports:
+      - "${QDRANT_HTTP_PORT:-6333}:6333"
+      - "${QDRANT_GRPC_PORT:-6334}:6334"
+    volumes:
+      - qdrant_data:/qdrant/storage
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c ':> /dev/tcp/127.0.0.1/6333' || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    networks:
+      - hoproute-net
+
+  phoenix:
+    image: arizephoenix/phoenix:version-22.1.0
+    container_name: hoproute-phoenix
+    ports:
+      - "${PHOENIX_PORT:-6006}:6006"         # UI, REST API & OTLP HTTP (/v1/traces)
+      - "${PHOENIX_GRPC_PORT:-14317}:4317"   # OTLP gRPC (shifted off 4317 to avoid fidp_jaeger conflict)
+    environment:
+      PHOENIX_WORKING_DIR: /mnt/data
+      PHOENIX_TELEMETRY_ENABLED: "false"
+    volumes:
+      - phoenix_data:/mnt/data
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "/usr/bin/python3.13",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:6006/healthz')",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+    networks:
+      - hoproute-net
+
+  mlflow:
+    build:
+      context: .
+      dockerfile_inline: |
+        FROM python:3.12-slim
+        RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends curl \
+            && rm -rf /var/lib/apt/lists/* \
+            && pip install --no-cache-dir "mlflow>=3.18.1,<4.0"
+        WORKDIR /mlflow
+    container_name: hoproute-mlflow
+    ports:
+      - "${MLFLOW_PORT:-5000}:5000"
+    command: >
+      mlflow server
+      --host 0.0.0.0
+      --port 5000
+      --backend-store-uri sqlite:////mlflow/mlflow.db
+      --artifacts-destination /mlflow/artifacts
+      --serve-artifacts
+      --allowed-hosts "*"
+    volumes:
+      - mlflow_data:/mlflow
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://127.0.0.1:5000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+    networks:
+      - hoproute-net
+
+volumes:
+  neo4j_data:
+  qdrant_data:
+  phoenix_data:
+  mlflow_data:
+
+networks:
+  hoproute-net:
+    driver: bridge
