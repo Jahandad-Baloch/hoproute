@@ -105,7 +105,11 @@ class GroundedGenerator:
             )
 
         context_blocks = [f"[{c.chunk_id}] Title: {c.title}\n{c.text}" for c in selected]
-        user_msg = "Context passages:\n\n" + "\n\n".join(context_blocks) + f"\n\nQuestion: {query}"
+        user_msg = (
+            "Context passages:\n\n" + "\n\n".join(context_blocks) + f"\n\nQuestion: {query}\n\n"
+            "Direct answer (append the source [chunk_id] citation in brackets):"
+        )
+
         res = self.llm.complete(
             messages=[
                 {"role": "system", "content": GROUNDED_SYSTEM},

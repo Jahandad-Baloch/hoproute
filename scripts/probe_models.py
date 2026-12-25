@@ -40,7 +40,6 @@ DEFAULT_PROBE_MODELS = [
     "nvidia/nemotron-3.5-lightning",
     "qwen/qwen4-35b-a3b",
     "google/gemma-4-26b-a4b-it",
-    "inclusionai/ling-3.0-flash",
     "mistralai/mistral-nemo",
     "deepseek/deepseek-v4.1-flash-1214",
 ]

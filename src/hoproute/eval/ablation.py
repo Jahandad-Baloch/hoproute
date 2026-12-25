@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-import mlflow
+import mlflow as mlflow
 
 from hoproute.contracts.schemas import (
     CorpusChunk,

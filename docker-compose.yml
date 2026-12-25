@@ -53,6 +53,7 @@ services:
     environment:
       PHOENIX_WORKING_DIR: /mnt/data
       PHOENIX_TELEMETRY_ENABLED: "false"
+      PHOENIX_ENABLE_AUTH: "false"
     volumes:
       - phoenix_data:/mnt/data
     healthcheck:

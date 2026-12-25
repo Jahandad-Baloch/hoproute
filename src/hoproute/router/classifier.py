@@ -38,6 +38,8 @@ class RouterEvaluationResult:
     accuracy: float
     graph_skip_rate: float
     artifact_path: str
+    run_id: str = ""
+    model_version: str = ""
 
 
 class LearnedRouter:
@@ -88,8 +90,11 @@ def train_and_register_router(
     val_labels: list[RetrievalMode],
     experiment_name: str = "hoproute-router-training",
     register_model_name: str = "hoproute-router",
+    tracking_uri: str | None = None,
 ) -> tuple[LearnedRouter, RouterEvaluationResult]:
     """Train competing router models, log to MLflow, and register the winning champion."""
+    if tracking_uri:
+        mlflow.set_tracking_uri(tracking_uri)
     mlflow.set_experiment(experiment_name)
 
     x_train = np.asarray([extract_query_features(q) for q in train_queries], dtype=np.float32)
@@ -133,6 +138,8 @@ def train_and_register_router(
     accuracy = float(np.mean(best_preds == y_val))
 
     with mlflow.start_run(run_name=f"champion_{best_name}") as run:
+        run_id = str(run.info.run_id)
+
         mlflow.log_params(
             {
                 "champion_model_type": best_name,
@@ -159,15 +166,25 @@ def train_and_register_router(
         local_model_path = artifact_dir / "champion_router.pkl"
         router = LearnedRouter(best_model, model_name=best_name)
         router.save(local_model_path)
-        mlflow.log_artifact(str(local_model_path), artifact_path="model")
+        mlflow.log_artifact(str(local_model_path), artifact_path="router_pickle")
 
-        # Register model in MLflow Model Registry
-        run_id = run.info.run_id
-        model_uri = f"runs:/{run_id}/model"
+        # Log MLflow Model artifact package with cloudpickle to support LightGBM booster types
+        logged_model_info = mlflow.sklearn.log_model(
+            sk_model=best_model,
+            name="model",
+            serialization_format="cloudpickle",
+        )
+
+        # Register model in MLflow Model Registry and promote to @champion
+        model_uri = logged_model_info.model_uri
         reg_model = mlflow.register_model(model_uri=model_uri, name=register_model_name)
-        client = MlflowClient()
+        version = str(reg_model.version)
+
+        client = MlflowClient(tracking_uri=tracking_uri)
         client.set_registered_model_alias(
-            name=register_model_name, alias="champion", version=str(reg_model.version)
+            name=register_model_name,
+            alias="champion",
+            version=version,
         )
 
     eval_result = RouterEvaluationResult(
@@ -176,5 +193,7 @@ def train_and_register_router(
         accuracy=accuracy,
         graph_skip_rate=skip_rate,
         artifact_path=str(local_model_path),
+        run_id=run_id,
+        model_version=version,
     )
     return router, eval_result
