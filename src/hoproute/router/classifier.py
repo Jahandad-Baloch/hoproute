@@ -17,6 +17,7 @@ import lightgbm as lgb
 import mlflow
 import numpy as np
 from mlflow import MlflowClient
+from mlflow import sklearn as mlflow_sklearn
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import classification_report, f1_score
 
@@ -169,7 +170,7 @@ def train_and_register_router(
         mlflow.log_artifact(str(local_model_path), artifact_path="router_pickle")
 
         # Log MLflow Model artifact package with cloudpickle to support LightGBM booster types
-        logged_model_info = mlflow.sklearn.log_model(
+        logged_model_info = mlflow_sklearn.log_model(
             sk_model=best_model,
             name="model",
             serialization_format="cloudpickle",
