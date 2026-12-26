@@ -1,0 +1,48 @@
+{
+  "created_at_utc": "2026-12-15T16:16:19.546576+00:00",
+  "seed": 42,
+  "datasets": {
+    "musique": {
+      "hf_id": "dgslibisey/MuSiQue",
+      "config": null,
+      "license": "CC-BY-4.0"
+    },
+    "2wiki": {
+      "hf_id": "framolfese/2WikiMultihopQA",
+      "config": null,
+      "license": "Apache-2.0"
+    },
+    "hotpotqa": {
+      "hf_id": "hotpotqa/hotpot_qa",
+      "config": "distractor",
+      "license": "CC-BY-SA-4.0"
+    }
+  },
+  "per_dataset_counts": {
+    "router_train": 200,
+    "dev": 50,
+    "test": 150
+  },
+  "files": {
+    "router_train.jsonl": {
+      "rows": 600,
+      "sha256": "7acdfc7e63654543f89806362f29bb4180cb3cb5ed9831f40563af07f93c154b"
+    },
+    "dev.jsonl": {
+      "rows": 150,
+      "sha256": "049ffffc33f333c2dd47a8b83302f9771a4834e76f5eb1f2282dc2021480e989"
+    },
+    "test.jsonl": {
+      "rows": 450,
+      "sha256": "b13a41957271abd1c789a3768b6a8962c662beaccb67d0cda440a9fb07e6ba81"
+    },
+    "corpus.jsonl": {
+      "rows": 12970,
+      "sha256": "27e6d851b6cc60683e473144347cf12c9df1ff01555e5e9aa12cf00a319afb55"
+    },
+    "drift_ood.jsonl": {
+      "rows": 100,
+      "sha256": "685f9551b24bd5164791be629dafec5f131e6bba331733e9203de1485b8e48ce"
+    }
+  }
+}
