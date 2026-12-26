@@ -1,13 +1,35 @@
+# Environments & Python caches
 .venv/
 __pycache__/
 *.py[cod]
-.pytest_cache/
-.mypy_cache/
-.ruff_cache/
-.env
 *.egg-info/
 dist/
 build/
-mlruns/
-docs/context
+
+# Test, lint & coverage artifacts
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+coverage.xml
+
+# Secrets & local OS files
+.env
+.DS_Store
+
+# Runtime caches, local DBs, logs & binary models
 .cache/
+mlruns/
+mlartifacts/
+mlflow.db
+mlflow.db-*
+logs/
+models/
+
+# Heavy/reproducible datasets (keep data/sample/ and SHA-256 manifest.json)
+data/processed/*
+!data/processed/manifest.json
+
+# Personal scratch/context notes
+docs/context/

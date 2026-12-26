@@ -1,57 +1,60 @@
-# src/hoproute/observability/tracer.py
 """OpenTelemetry and OpenInference tracing integration for Arize Phoenix.
 
-Emits hierarchical span trees (Routing -> Retrieval -> Reranking -> Synthesis -> Verification)
-correlated with MLflow runs and artifact versions.
+Registers an OTLP HTTP tracer provider bound to the target Phoenix project (`hoproute`)
+and emits hierarchical OpenInference spans (`CHAIN` -> `RETRIEVER` -> `LLM`)
+correlated with MLflow runs and model versions.
 
-Key entry points: `init_tracer()`, `trace_span()`, `HopRouteTracer`.
+Key entry points: `HopRouteTracer`, `get_tracer()`.
 """
 
 from __future__ import annotations
 
 import contextlib
-from collections.abc import Iterator
+from collections.abc import Generator
 from typing import Any
 
 from opentelemetry import trace
-from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
-from opentelemetry.sdk.resources import Resource
-from opentelemetry.sdk.trace import TracerProvider
-from opentelemetry.sdk.trace.export import BatchSpanProcessor
+from phoenix.otel import register
 
 
 class HopRouteTracer:
-    """Manages OpenTelemetry tracer lifecycle and Phoenix OTLP HTTP span export."""
+    """Manages OpenInference tracer lifecycle and Phoenix OTLP HTTP span export."""
 
     def __init__(
-        self, endpoint: str = "http://localhost:6006/v1/traces", project_name: str = "hoproute"
+        self,
+        endpoint: str = "http://localhost:6006/v1/traces",
+        project_name: str = "hoproute",
     ) -> None:
         self.endpoint = endpoint
         self.project_name = project_name
-        self._provider: TracerProvider | None = None
         self._tracer: trace.Tracer | None = None
 
     def initialize(self) -> trace.Tracer:
         if self._tracer is not None:
             return self._tracer
 
-        resource = Resource.create(
-            {"service.name": self.project_name, "project.name": self.project_name}
+        register(
+            project_name=self.project_name,
+            endpoint=self.endpoint,
+            protocol="http/protobuf",
+            batch=True,
+            set_global_tracer_provider=True,
         )
-        provider = TracerProvider(resource=resource)
-        exporter = OTLPSpanExporter(endpoint=self.endpoint)
-        processor = BatchSpanProcessor(exporter)
-        provider.add_span_processor(processor)
-        trace.set_tracer_provider(provider)
-
-        self._provider = provider
-        self._tracer = trace.get_tracer("hoproute", "0.1.0")
-        return self._tracer
+        tracer = trace.get_tracer("hoproute", "0.1.0")
+        self._tracer = tracer
+        return tracer
 
     @contextlib.contextmanager
-    def span(self, name: str, attributes: dict[str, Any] | None = None) -> Iterator[trace.Span]:
+    def span(
+        self,
+        name: str,
+        attributes: dict[str, Any] | None = None,
+        span_kind: str | None = None,
+    ) -> Generator[trace.Span]:
         tracer = self.initialize()
         with tracer.start_as_current_span(name) as sp:
+            if span_kind:
+                sp.set_attribute("openinference.span.kind", span_kind)
             if attributes:
                 for k, v in attributes.items():
                     if v is not None:
@@ -63,7 +66,8 @@ _GLOBAL_TRACER: HopRouteTracer | None = None
 
 
 def get_tracer(
-    endpoint: str = "http://localhost:6006/v1/traces", project: str = "hoproute"
+    endpoint: str = "http://localhost:6006/v1/traces",
+    project: str = "hoproute",
 ) -> HopRouteTracer:
     global _GLOBAL_TRACER
     if _GLOBAL_TRACER is None:

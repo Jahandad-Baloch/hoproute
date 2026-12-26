@@ -1,21 +1,24 @@
-# src/hoproute/api/app.py
 """FastAPI serving layer for HopRoute Adaptive Retrieval Platform.
 
-Dynamically loads the `@champion` router and prompt from MLflow, routes incoming queries,
-executes citation-verified synthesis, and emits correlated OpenInference spans to Phoenix.
+Dynamically loads `hoproute-router@champion` from the MLflow Model Registry (capturing
+`mlflow_run_id`), routes incoming queries, runs citation-verified synthesis, and exports
+correlated OpenInference spans (`CHAIN` -> `RETRIEVER` -> `LLM`) to Arize Phoenix.
 
-Key entry points: `create_app()`, `app`.
+Key entry points: `app`, `handle_query()`, `health_check()`.
 """
 
 from __future__ import annotations
 
 import time
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
+import mlflow
 from fastapi import FastAPI, HTTPException
+from mlflow import MlflowClient
+from mlflow import sklearn as mlflow_sklearn
 from pydantic import BaseModel, Field
 
 from hoproute.contracts.config import get_settings
@@ -39,6 +42,8 @@ class QueryRequest(BaseModel):
 class AppState:
     def __init__(self) -> None:
         self.router: LearnedRouter | None = None
+        self.mlflow_run_id: str | None = None
+        self.router_version: str | None = None
         self.retrievers: dict[RetrievalMode, BaseRetriever] = {}
         self.generator: GroundedGenerator | None = None
         self.settings: Any = None
@@ -48,20 +53,43 @@ class AppState:
 state = AppState()
 
 
+def _load_champion_router(tracking_uri: str) -> tuple[LearnedRouter | None, str | None, str | None]:
+    """Load `@champion` router and its `run_id` from MLflow, falling back to local pickle."""
+    try:
+        mlflow.set_tracking_uri(tracking_uri)
+        client = MlflowClient(tracking_uri=tracking_uri)
+        mv = client.get_model_version_by_alias("hoproute-router", "champion")
+        sk_model = mlflow_sklearn.load_model("models:/hoproute-router@champion")
+        return (
+            LearnedRouter(sk_model, model_name="mlflow@champion"),
+            str(mv.run_id),
+            str(mv.version),
+        )
+    except Exception:
+        router_path = Path("models/router/champion_router.pkl")
+        if router_path.exists():
+            return LearnedRouter.load(router_path), None, "local_pkl"
+        return None, None, None
+
+
 @asynccontextmanager
-async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
-    # Startup: Load backing connections, encoders, and champion router
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()
     state.settings = settings
     state.tracer = get_tracer(
-        endpoint=settings.phoenix_collector_endpoint, project=settings.phoenix_project_name
+        endpoint=settings.phoenix_collector_endpoint,
+        project=settings.phoenix_project_name,
     )
 
     dense = DenseEncoder(
-        settings.dense_model, cache_dir=settings.fastembed_cache_dir, threads=settings.onnx_threads
+        settings.dense_model,
+        cache_dir=settings.fastembed_cache_dir,
+        threads=settings.onnx_threads,
     )
     sparse = SparseEncoder(
-        settings.sparse_model, cache_dir=settings.fastembed_cache_dir, threads=settings.onnx_threads
+        settings.sparse_model,
+        cache_dir=settings.fastembed_cache_dir,
+        threads=settings.onnx_threads,
     )
     reranker = CrossEncoderReranker(
         settings.reranker_model,
@@ -77,7 +105,9 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
         reranker=reranker,
     )
     graph_store = Neo4jGraphStore.from_uri(
-        uri=settings.neo4j_uri, user=settings.neo4j_user, password=settings.neo4j_password
+        uri=settings.neo4j_uri,
+        user=settings.neo4j_user,
+        password=settings.neo4j_password,
     )
 
     vec_ret = VectorRetriever(vec_store, mode=RetrievalMode.VECTOR_HYBRID, rerank=False)
@@ -90,35 +120,44 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
         RetrievalMode.HYBRID: hybrid_ret,
     }
 
-    # Load router from local checkpoint or fallback
-    router_path = Path("models/router/champion_router.pkl")
-    if router_path.exists():
-        state.router = LearnedRouter.load(router_path)
+    state.router, state.mlflow_run_id, state.router_version = _load_champion_router(
+        settings.mlflow_tracking_uri
+    )
 
-    # Initialize synthesis generator
     llm_cfg = LLMRequestConfig(
         reasoning_effort=settings.llm_reasoning_effort,
         provider_sort=settings.llm_provider_sort,
         require_parameters=settings.llm_require_parameters,
+        zdr=settings.llm_zdr,
         openrouter_cache=settings.openrouter_cache,
+        openrouter_cache_ttl=settings.openrouter_cache_ttl,
     )
     llm = LLMClient(
         model=settings.llm_model,
         api_key=settings.openrouter_api_key,
         api_base=settings.openrouter_base_url,
         cache_path=settings.llm_cache_path,
+        timeout_s=settings.llm_timeout_s,
         config=llm_cfg,
     )
     state.generator = GroundedGenerator(llm=llm, max_context_chunks=8)
-    yield
+    try:
+        yield
+    finally:
+        graph_store.close()
 
 
 app = FastAPI(title="HopRoute API", version="0.1.0", lifespan=lifespan)
 
 
 @app.get("/health")
-def health_check() -> dict[str, str]:
-    return {"status": "healthy", "service": "hoproute-serving"}
+def health_check() -> dict[str, str | None]:
+    return {
+        "status": "healthy",
+        "service": "hoproute-serving",
+        "router_version": state.router_version,
+        "mlflow_run_id": state.mlflow_run_id,
+    }
 
 
 @app.post("/query", response_model=QueryResponse)
@@ -126,8 +165,15 @@ def handle_query(req: QueryRequest) -> QueryResponse:
     t0 = time.perf_counter()
     query = req.query.strip()
 
-    with state.tracer.span("hoproute.query", {"input.value": query}) as root_span:
-        # 1. Routing step
+    with state.tracer.span(
+        "hoproute.query",
+        {
+            "input.value": query,
+            "mlflow.run_id": state.mlflow_run_id,
+            "mlflow.router_version": state.router_version,
+        },
+        span_kind="CHAIN",
+    ) as root_span:
         if req.force_mode is not None:
             chosen_mode = req.force_mode
             confidence = 1.0
@@ -140,20 +186,35 @@ def handle_query(req: QueryRequest) -> QueryResponse:
         root_span.set_attribute("hoproute.route_selected", str(chosen_mode))
         root_span.set_attribute("hoproute.router_confidence", confidence)
 
-        # 2. Retrieval step
         retriever = state.retrievers.get(chosen_mode) or state.retrievers[RetrievalMode.HYBRID]
-        with state.tracer.span(f"hoproute.retrieval.{chosen_mode}"):
+        with state.tracer.span(
+            f"hoproute.retrieval.{chosen_mode}",
+            {"input.value": query},
+            span_kind="RETRIEVER",
+        ) as ret_span:
             chunks = retriever.retrieve(query, top_k=8)
+            ret_span.set_attribute("hoproute.retrieved_count", len(chunks))
+            for i, c in enumerate(chunks[:5]):
+                ret_span.set_attribute(f"retrieval.documents.{i}.document.id", c.chunk_id)
+                ret_span.set_attribute(f"retrieval.documents.{i}.document.score", c.score)
 
-        # 3. Grounded Synthesis & Citation Check
         if state.generator is None:
             raise HTTPException(status_code=500, detail="Generator not initialized")
 
-        with state.tracer.span("hoproute.synthesis"):
+        with state.tracer.span(
+            "hoproute.synthesis",
+            {"input.value": query},
+            span_kind="LLM",
+        ) as llm_span:
             out = state.generator.generate(query, chunks)
+            llm_span.set_attribute("output.value", out.answer)
+            llm_span.set_attribute("llm.model_name", out.model)
+            llm_span.set_attribute("llm.token_count.prompt", out.prompt_tokens)
+            llm_span.set_attribute("llm.token_count.completion", out.completion_tokens)
 
         latency_ms = (time.perf_counter() - t0) * 1000.0
         root_span.set_attribute("output.value", out.answer)
+        root_span.set_attribute("hoproute.abstained", out.abstained)
         root_span.set_attribute("hoproute.citation_passed", out.citation_check.passed)
         root_span.set_attribute(
             "hoproute.citation_precision", out.citation_check.citation_precision
@@ -171,6 +232,7 @@ def handle_query(req: QueryRequest) -> QueryResponse:
             router_confidence=confidence,
             retrieved_chunks=chunks,
             citation_check=out.citation_check,
+            mlflow_run_id=state.mlflow_run_id,
             phoenix_trace_id=trace_id,
             latency_ms=latency_ms,
         )
