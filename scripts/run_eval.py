@@ -24,8 +24,8 @@ from pathlib import Path
 from typing import Any
 
 import mlflow
+import mlflow.sklearn as mlflow_sklearn
 from mlflow import MlflowClient
-from mlflow import sklearn as mlflow_sklearn
 from rich.console import Console
 from rich.table import Table
 
@@ -76,7 +76,7 @@ def _load_router_artifact(
         mlflow.set_tracking_uri(tracking_uri)
         client = MlflowClient(tracking_uri=tracking_uri)
         mv = client.get_model_version_by_alias(model_name, alias)
-        sk_model = mlflow_sklearn.load_model(f"models:/{model_name}@{alias}")
+        sk_model = mlflow_sklearn.load_model(f"models:/{model_name}@{alias}")  # type: ignore[no-untyped-call]
         return (
             LearnedRouter(sk_model, model_name=f"{model_name}@{alias}"),
             str(mv.run_id),

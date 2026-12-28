@@ -10,21 +10,22 @@ Key entry points: `app`, `handle_query()`, `health_check()`.
 from __future__ import annotations
 
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
 import mlflow
+import mlflow.sklearn as mlflow_sklearn
 from fastapi import FastAPI, HTTPException
 from mlflow import MlflowClient
-from mlflow import sklearn as mlflow_sklearn
+from opentelemetry import trace
 from pydantic import BaseModel, Field
 
 from hoproute.contracts.config import get_settings
 from hoproute.contracts.schemas import QueryResponse, RetrievalMode
 from hoproute.generation.llm_client import LLMClient, LLMRequestConfig
-from hoproute.generation.synthesizer import GroundedGenerator
+from hoproute.generation.synthesizer import GROUNDED_SYSTEM, GroundedGenerator
 from hoproute.graph.neo4j_store import Neo4jGraphStore
 from hoproute.observability import get_tracer
 from hoproute.retrieval import BaseRetriever, GraphRetriever, HybridRetriever, VectorRetriever
@@ -59,7 +60,7 @@ def _load_champion_router(tracking_uri: str) -> tuple[LearnedRouter | None, str 
         mlflow.set_tracking_uri(tracking_uri)
         client = MlflowClient(tracking_uri=tracking_uri)
         mv = client.get_model_version_by_alias("hoproute-router", "champion")
-        sk_model = mlflow_sklearn.load_model("models:/hoproute-router@champion")
+        sk_model = mlflow_sklearn.load_model("models:/hoproute-router@champion")  # type: ignore[no-untyped-call]
         return (
             LearnedRouter(sk_model, model_name="mlflow@champion"),
             str(mv.run_id),
@@ -73,7 +74,7 @@ def _load_champion_router(tracking_uri: str) -> tuple[LearnedRouter | None, str 
 
 
 @asynccontextmanager
-async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     settings = get_settings()
     state.settings = settings
     state.tracer = get_tracer(
@@ -165,6 +166,16 @@ def handle_query(req: QueryRequest) -> QueryResponse:
     t0 = time.perf_counter()
     query = req.query.strip()
 
+    # Enrich outer FastAPI HTTP root span (if active) so Phoenix Traces/Spans tables populate
+    http_root = trace.get_current_span()
+    if http_root.is_recording():
+        http_root.set_attribute("openinference.span.kind", "CHAIN")
+        http_root.set_attribute("input.value", query)
+        if state.mlflow_run_id:
+            http_root.set_attribute("mlflow.run_id", state.mlflow_run_id)
+        if state.router_version:
+            http_root.set_attribute("mlflow.router_version", state.router_version)
+
     with state.tracer.span(
         "hoproute.query",
         {
@@ -174,14 +185,25 @@ def handle_query(req: QueryRequest) -> QueryResponse:
         },
         span_kind="CHAIN",
     ) as root_span:
-        if req.force_mode is not None:
-            chosen_mode = req.force_mode
-            confidence = 1.0
-        elif state.router is not None:
-            chosen_mode, confidence = state.router.predict(query)
-        else:
-            chosen_mode = rule_based_router(query)
-            confidence = 0.85
+        with state.tracer.span(
+            "hoproute.router",
+            {"input.value": query},
+            span_kind="GUARDRAIL",
+        ) as router_span:
+            if req.force_mode is not None:
+                chosen_mode = req.force_mode
+                confidence = 1.0
+                router_source = "forced_override"
+            elif state.router is not None:
+                chosen_mode, confidence = state.router.predict(query)
+                router_source = state.router.model_name
+            else:
+                chosen_mode = rule_based_router(query)
+                confidence = 0.85
+                router_source = "rule_fallback"
+            router_span.set_attribute("output.value", str(chosen_mode))
+            router_span.set_attribute("hoproute.router_confidence", confidence)
+            router_span.set_attribute("hoproute.router_source", router_source)
 
         root_span.set_attribute("hoproute.route_selected", str(chosen_mode))
         root_span.set_attribute("hoproute.router_confidence", confidence)
@@ -194,13 +216,22 @@ def handle_query(req: QueryRequest) -> QueryResponse:
         ) as ret_span:
             chunks = retriever.retrieve(query, top_k=8)
             ret_span.set_attribute("hoproute.retrieved_count", len(chunks))
-            for i, c in enumerate(chunks[:5]):
+            ret_span.set_attribute(
+                "output.value",
+                ", ".join(f"{c.chunk_id} ({c.title})" for c in chunks[:5]),
+            )
+            for i, c in enumerate(chunks[:8]):
                 ret_span.set_attribute(f"retrieval.documents.{i}.document.id", c.chunk_id)
                 ret_span.set_attribute(f"retrieval.documents.{i}.document.score", c.score)
+                ret_span.set_attribute(
+                    f"retrieval.documents.{i}.document.content",
+                    f"{c.title}: {c.text[:500]}",
+                )
 
         if state.generator is None:
             raise HTTPException(status_code=500, detail="Generator not initialized")
 
+        ctx_preview = "\n\n".join(f"[{c.chunk_id}] {c.title}: {c.text[:350]}" for c in chunks[:8])
         with state.tracer.span(
             "hoproute.synthesis",
             {"input.value": query},
@@ -211,6 +242,31 @@ def handle_query(req: QueryRequest) -> QueryResponse:
             llm_span.set_attribute("llm.model_name", out.model)
             llm_span.set_attribute("llm.token_count.prompt", out.prompt_tokens)
             llm_span.set_attribute("llm.token_count.completion", out.completion_tokens)
+            llm_span.set_attribute(
+                "llm.token_count.total", out.prompt_tokens + out.completion_tokens
+            )
+            llm_span.set_attribute("hoproute.llm_cached", out.cached)
+            llm_span.set_attribute("hoproute.cost_usd", out.cost_usd)
+            llm_span.set_attribute("llm.input_messages.0.message.role", "system")
+            llm_span.set_attribute("llm.input_messages.0.message.content", GROUNDED_SYSTEM)
+            llm_span.set_attribute("llm.input_messages.1.message.role", "user")
+            llm_span.set_attribute(
+                "llm.input_messages.1.message.content",
+                f"{ctx_preview}\n\nQuestion: {query}",
+            )
+            llm_span.set_attribute("llm.output_messages.0.message.role", "assistant")
+            llm_span.set_attribute("llm.output_messages.0.message.content", out.answer)
+
+        with state.tracer.span(
+            "hoproute.citation_check",
+            {"input.value": out.answer},
+            span_kind="GUARDRAIL",
+        ) as cit_span:
+            cit_span.set_attribute("hoproute.citation_passed", out.citation_check.passed)
+            cit_span.set_attribute(
+                "hoproute.citation_precision", out.citation_check.citation_precision
+            )
+            cit_span.set_attribute("output.value", str(out.citation_check.valid_chunk_ids))
 
         latency_ms = (time.perf_counter() - t0) * 1000.0
         root_span.set_attribute("output.value", out.answer)
@@ -220,6 +276,11 @@ def handle_query(req: QueryRequest) -> QueryResponse:
             "hoproute.citation_precision", out.citation_check.citation_precision
         )
         root_span.set_attribute("hoproute.latency_ms", latency_ms)
+
+        if http_root.is_recording():
+            http_root.set_attribute("output.value", out.answer)
+            http_root.set_attribute("hoproute.route_selected", str(chosen_mode))
+            http_root.set_attribute("hoproute.citation_passed", out.citation_check.passed)
 
         trace_ctx = root_span.get_span_context()
         trace_id = format(trace_ctx.trace_id, "032x") if trace_ctx else None

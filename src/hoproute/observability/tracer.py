@@ -14,6 +14,7 @@ from collections.abc import Generator
 from typing import Any
 
 from opentelemetry import trace
+from opentelemetry.trace import StatusCode
 from phoenix.otel import register
 
 
@@ -60,6 +61,7 @@ class HopRouteTracer:
                     if v is not None:
                         sp.set_attribute(k, v)
             yield sp
+            sp.set_status(StatusCode.OK)
 
 
 _GLOBAL_TRACER: HopRouteTracer | None = None

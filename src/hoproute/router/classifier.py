@@ -105,13 +105,13 @@ def train_and_register_router(
 
     # 1. Rule baseline evaluation
     rule_preds = [MODE_TO_LABEL[rule_based_router(q)] for q in val_queries]
-    rule_f1 = float(f1_score(y_val, rule_preds, average="macro"))
+    rule_f1 = float(f1_score(y_val, rule_preds, average="macro", zero_division=0))
 
     # 2. Logistic Regression
     lr = LogisticRegression(max_iter=1000, class_weight="balanced", random_state=42)
     lr.fit(x_train, y_train)
     lr_preds = np.asarray(lr.predict(x_val), dtype=np.int32)
-    lr_f1 = float(f1_score(y_val, lr_preds, average="macro"))
+    lr_f1 = float(f1_score(y_val, lr_preds, average="macro", zero_division=0))
 
     # 3. LightGBM
     lgbm = lgb.LGBMClassifier(
@@ -124,7 +124,7 @@ def train_and_register_router(
     )
     lgbm.fit(x_train, y_train)
     lgbm_preds = np.asarray(lgbm.predict(x_val), dtype=np.int32)
-    lgbm_f1 = float(f1_score(y_val, lgbm_preds, average="macro"))
+    lgbm_f1 = float(f1_score(y_val, lgbm_preds, average="macro", zero_division=0))
 
     models = [
         ("logistic_regression", lr, lr_f1, lr_preds),
@@ -158,7 +158,9 @@ def train_and_register_router(
             }
         )
         report_str = str(
-            classification_report(y_val, best_preds, target_names=["vector", "graph", "hybrid"])
+            classification_report(
+                y_val, best_preds, target_names=["vector", "graph", "hybrid"], zero_division=0
+            )
         )
         mlflow.log_text(report_str, "classification_report.txt")
 

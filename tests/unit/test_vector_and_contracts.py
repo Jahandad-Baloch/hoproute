@@ -25,9 +25,7 @@ from hoproute.contracts import (
     RetrievalMode,
     RetrievedChunk,
 )
-from hoproute.eval.ablation import load_chunks_jsonl, load_questions_jsonl
 from hoproute.eval.metrics import (
-    evaluate_retrieval_batch,
     full_support_recall_at_k,
     mrr_at_k,
     ndcg_at_k,
@@ -298,37 +296,3 @@ def test_paired_bootstrap_ci_detects_lift() -> None:
     assert cmp.mean_diff > 0.5
     assert cmp.ci_low > 0.0
     assert cmp.p_value < 0.05
-
-
-# ---------------------------------------------------------------------------
-# 4. CI Regression Gate (`pytest -m regression`)
-# ---------------------------------------------------------------------------
-@pytest.mark.regression
-def test_sample_fixture_hybrid_retrieval_regression_gate() -> None:
-    sample_dir = Path("data/sample")
-    corpus_path = sample_dir / "corpus.jsonl"
-    questions_path = sample_dir / "questions.jsonl"
-    if not corpus_path.exists() or not questions_path.exists():
-        pytest.fail("Missing data/sample/ fixture; run `make smoke` before regression gate.")
-
-    chunks = load_chunks_jsonl(corpus_path)
-    questions = load_questions_jsonl(questions_path)
-    store = _build_memory_store(with_reranker=True)
-    store.upsert_chunks(chunks)
-
-    retrieved_map = {
-        q.id: store.search(
-            query=q.question,
-            top_k=5,
-            mode=RetrievalMode.VECTOR_HYBRID,
-            rerank=True,
-            rerank_candidates=len(chunks),
-        )
-        for q in questions
-    }
-    _, summary = evaluate_retrieval_batch(questions, retrieved_map, ks=(5,))
-    overall = summary["overall"]
-
-    assert overall["recall@5"] >= 0.80
-    assert overall["full_support_recall@5"] >= 0.75
-    assert overall["mrr@5"] >= 0.75

@@ -1,4 +1,4 @@
-.PHONY: help install up down ps logs data data-drift data-verify smoke lint typecheck test check clean
+.PHONY: help install up down ps logs data data-drift data-verify smoke drift-demo lint typecheck test test-regression test-integration test-all check clean
 
 PYTHON ?= uv run python
 
@@ -36,6 +36,9 @@ data-verify: ## Verify frozen data files against SHA-256 manifest
 smoke: ## Build deterministic offline sample fixture only (no large HF download)
 	$(PYTHON) scripts/prepare_datasets.py --sample-dir data/sample --sample-only
 
+drift-demo: ## Replay 50 OOD news queries into local FastAPI -> Arize Phoenix
+	$(PYTHON) scripts/simulate_drift.py --count 50
+
 lint: ## Run ruff linter and formatting check
 	uv run ruff check src scripts tests
 	uv run ruff format --check src scripts tests
@@ -45,6 +48,15 @@ typecheck: ## Run strict mypy type check
 
 test: ## Run fast unit tests (excluding integration/Docker tests)
 	uv run pytest -m "not integration" --cov=src/hoproute --cov-report=term-missing
+
+test-regression: ## Run cached CI retrieval & contract regression gate (requires `make smoke`)
+	uv run pytest -m "regression" -v
+
+test-integration: ## Run Docker-backed serving & Phoenix tracing integration tests (requires `make up`)
+	uv run pytest -m "integration" -v
+
+test-all: ## Run all unit, regression, and integration tests (requires `make up`)
+	uv run pytest -v
 
 check: lint typecheck test ## Run full local CI quality gate
 
