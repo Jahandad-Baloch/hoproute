@@ -25,7 +25,8 @@ GROUNDED_SYSTEM = (
     "followed immediately by inline citations using the exact bracketed chunk IDs, e.g., "
     "`Montreal [c4b4683a968dd016]`.\n"
     "2. Never invent information or cite chunk IDs not in the context.\n"
-    "3. If the context does not contain enough evidence to answer, reply strictly with: "
+    "3. If any intermediate hop/entity is missing, or the context lacks the requested "
+    "answer type (e.g., asking 'How many' with no count present), reply strictly with: "
     "`ABSTAIN: insufficient evidence`."
 )
 

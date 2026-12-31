@@ -26,7 +26,7 @@ from hoproute.router.features import FEATURE_NAMES, extract_query_features
 
 LABEL_TO_MODE = {
     0: RetrievalMode.VECTOR_HYBRID,
-    1: RetrievalMode.GRAPH,
+    1: RetrievalMode.HYBRID_FAST,
     2: RetrievalMode.HYBRID,
 }
 MODE_TO_LABEL = {v: k for k, v in LABEL_TO_MODE.items()}
@@ -80,7 +80,7 @@ def rule_based_router(query: str) -> RetrievalMode:
     if feats[4] > 0.0 or (feats[5] > 0.0 and feats[7] >= 2.0):
         return RetrievalMode.HYBRID
     if feats[7] >= 3.0:
-        return RetrievalMode.GRAPH
+        return RetrievalMode.HYBRID_FAST
     return RetrievalMode.VECTOR_HYBRID
 
 
@@ -159,7 +159,7 @@ def train_and_register_router(
         )
         report_str = str(
             classification_report(
-                y_val, best_preds, target_names=["vector", "graph", "hybrid"], zero_division=0
+                y_val, best_preds, target_names=["vector", "hybrid_fast", "hybrid"], zero_division=0
             )
         )
         mlflow.log_text(report_str, "classification_report.txt")

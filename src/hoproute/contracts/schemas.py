@@ -19,6 +19,7 @@ class RetrievalMode(StrEnum):
     VECTOR_DENSE = "vector_dense"
     VECTOR_SPARSE = "vector_sparse"
     VECTOR_HYBRID = "vector_hybrid"
+    HYBRID_FAST = "hybrid_fast"
     GRAPH = "graph"
     HYBRID = "hybrid"
 

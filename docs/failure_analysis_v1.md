@@ -225,3 +225,11 @@ Generated via `scripts/export_failures.py` over the `learned_router` (`@champion
   - **Gold:** `Victoria` | **Pred:** `Perth [c4b4683a968dd016]`
   - **Missing Gold Chunks:** `['0d83968ad2778a34']`
 
+---
+
+## 3. Diagnostic Takeaways & `v2.1` Remediation Roadmap
+
+1. **Retrieval Gaps (`32.4%`) Dominate Multi-Hop Errors:** Nearly all `Retrieval Gap` errors occur on 3–4 hop `MuSiQue` bridge chains (`4hop1__152562...`, `4hop3__630723...`) where single-shot retrieval cannot surface intermediate entities absent from the query text. *Mitigation:* add iterative query decomposition for `hop_count >= 3` queries.
+2. **Replace `graph_only` Branch with Unreranked `hybrid` (`205.4 ms`):** Most `Router Misroute` (`6.0%`) failures occur when `learned_router` routes 2-hop queries to standalone `graph` (`501624_181960`, `13592_85544`, `2wiki::65598736`). Routing those queries to unreranked `hybrid` (`205.4 ms` p95, `0.6044` Full-Support@10) recovers recall without paying cross-encoder rerank latency.
+3. **Align `max_context_chunks` with `eval_k=10` & Tighten Abstention Parsing:** Aligning generator/judge context from `8` $\rightarrow$ `10` chunks eliminates rank 9–10 false hallucinations (`558449_503371_21711`), while matching prose abstention phrases (*"does not contain enough evidence"*) in `is_abstention()` prevents truthful abstentions (`123509_5385`, `510860_22402`) from counting as citation violations.
+4. **Normalize Post-Synthesis Conciseness:** `9.1%` of queries (`41` cases) are semantically right (`F1 >= 0.50`, `faithful=1`) and fail strict `EM` solely due to parenthetical context (`Mayrouba, in the Keserwan District, Lebanon` vs. `Mayrouba`) or unit variants.

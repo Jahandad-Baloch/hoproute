@@ -144,6 +144,7 @@ def _build_retrievers(
             {
                 RetrievalMode.VECTOR_HYBRID: vec_base,
                 RetrievalMode.GRAPH: graph_ret,
+                RetrievalMode.HYBRID_FAST: hybrid_no_rerank,
                 RetrievalMode.HYBRID: hybrid_rerank,
             }
         )
@@ -377,21 +378,21 @@ def main() -> int:
                 n_q = len(questions)
                 vec_cnt = retriever.route_counts.get(str(RetrievalMode.VECTOR_HYBRID), 0)
                 graph_cnt = retriever.route_counts.get(str(RetrievalMode.GRAPH), 0)
+                hybrid_fast_cnt = retriever.route_counts.get(str(RetrievalMode.HYBRID_FAST), 0)
                 hyb_cnt = retriever.route_counts.get(str(RetrievalMode.HYBRID), 0)
                 skip_rate = vec_cnt / n_q
                 metrics_to_log["router_graph_skip_rate"] = skip_rate
+                metrics_to_log["router_rerank_skip_rate"] = (vec_cnt + hybrid_fast_cnt) / n_q
                 metrics_to_log["router_pct_vector"] = vec_cnt / n_q
+                metrics_to_log["router_pct_hybrid_fast"] = hybrid_fast_cnt / n_q
                 metrics_to_log["router_pct_graph"] = graph_cnt / n_q
                 metrics_to_log["router_pct_hybrid"] = hyb_cnt / n_q
                 router_stats = {
                     "route_counts": dict(retriever.route_counts),
                     "graph_skip_rate": skip_rate,
-                    "router_version": (
-                        router_version if strat_name == "learned_router" else "none"
-                    ),
-                    "router_mlflow_run_id": (
-                        router_run_id if strat_name == "learned_router" else "none"
-                    ),
+                    "rerank_skip_rate": (vec_cnt + hybrid_fast_cnt) / n_q,
+                    "router_version": router_version,
+                    "router_mlflow_run_id": router_run_id,
                 }
 
             em_avg = f1_avg = cite_avg = faith_avg = tot_cost = 0.0
@@ -423,6 +424,9 @@ def main() -> int:
                                     "judge_faithful": verdict.faithful,
                                     "judge_faithful_prob": verdict.faithful_prob,
                                     "human_faithful": None,
+                                    "context_preview": [
+                                        f"[{c.chunk_id}] {c.title}: {c.text}" for c in hits[:10]
+                                    ],
                                 }
                             )
 

@@ -20,6 +20,7 @@ import mlflow.sklearn as mlflow_sklearn
 from fastapi import FastAPI, HTTPException
 from mlflow import MlflowClient
 from opentelemetry import trace
+from opentelemetry.trace import StatusCode
 from pydantic import BaseModel, Field
 
 from hoproute.contracts.config import get_settings
@@ -113,11 +114,13 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
 
     vec_ret = VectorRetriever(vec_store, mode=RetrievalMode.VECTOR_HYBRID, rerank=False)
     graph_ret = GraphRetriever(graph_store, encoder=dense, max_hops=2)
+    hybrid_fast_ret = HybridRetriever(vec_ret, graph_ret, reranker=None)
     hybrid_ret = HybridRetriever(vec_ret, graph_ret, reranker=reranker, rerank_candidates=15)
 
     state.retrievers = {
         RetrievalMode.VECTOR_HYBRID: vec_ret,
         RetrievalMode.GRAPH: graph_ret,
+        RetrievalMode.HYBRID_FAST: hybrid_fast_ret,
         RetrievalMode.HYBRID: hybrid_ret,
     }
 
@@ -141,7 +144,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
         timeout_s=settings.llm_timeout_s,
         config=llm_cfg,
     )
-    state.generator = GroundedGenerator(llm=llm, max_context_chunks=8)
+    state.generator = GroundedGenerator(llm=llm, max_context_chunks=10)
     try:
         yield
     finally:
@@ -169,6 +172,7 @@ def handle_query(req: QueryRequest) -> QueryResponse:
     # Enrich outer FastAPI HTTP root span (if active) so Phoenix Traces/Spans tables populate
     http_root = trace.get_current_span()
     if http_root.is_recording():
+        http_root.set_status(StatusCode.OK)
         http_root.set_attribute("openinference.span.kind", "CHAIN")
         http_root.set_attribute("input.value", query)
         if state.mlflow_run_id:
@@ -214,24 +218,24 @@ def handle_query(req: QueryRequest) -> QueryResponse:
             {"input.value": query},
             span_kind="RETRIEVER",
         ) as ret_span:
-            chunks = retriever.retrieve(query, top_k=8)
+            chunks = retriever.retrieve(query, top_k=10)
             ret_span.set_attribute("hoproute.retrieved_count", len(chunks))
             ret_span.set_attribute(
                 "output.value",
                 ", ".join(f"{c.chunk_id} ({c.title})" for c in chunks[:5]),
             )
-            for i, c in enumerate(chunks[:8]):
+            for i, c in enumerate(chunks[:10]):
                 ret_span.set_attribute(f"retrieval.documents.{i}.document.id", c.chunk_id)
                 ret_span.set_attribute(f"retrieval.documents.{i}.document.score", c.score)
                 ret_span.set_attribute(
                     f"retrieval.documents.{i}.document.content",
-                    f"{c.title}: {c.text[:500]}",
+                    f"{c.title}: {c.text}",
                 )
 
         if state.generator is None:
             raise HTTPException(status_code=500, detail="Generator not initialized")
 
-        ctx_preview = "\n\n".join(f"[{c.chunk_id}] {c.title}: {c.text[:350]}" for c in chunks[:8])
+        ctx_preview = "\n\n".join(f"[{c.chunk_id}] {c.title}: {c.text}" for c in chunks[:10])
         with state.tracer.span(
             "hoproute.synthesis",
             {"input.value": query},

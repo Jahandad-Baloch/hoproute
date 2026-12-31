@@ -57,6 +57,28 @@ _QUERY_STOPWORDS = frozenset(
         "or",
         "not",
         "nor",
+        "in",
+        "on",
+        "at",
+        "of",
+        "to",
+        "for",
+        "by",
+        "from",
+        "with",
+        "as",
+        "can",
+        "has",
+        "have",
+        "had",
+        "there",
+        "their",
+        "this",
+        "that",
+        "many",
+        "much",
+        "share",
+        "border",
     }
 )
 
@@ -67,9 +89,10 @@ def escape_lucene(text: str) -> str:
 
 def extract_query_candidates(query: str) -> list[str]:
     """Extract capitalized entity spans + non-stopword content terms for seed linking."""
-    spans = [s.strip() for s in _CAP_SPAN_RE.findall(query) if len(s.strip()) >= 2]
+    cleaned_q = re.sub("['\u2019]s\\b", "", query)
+    spans = [s.strip() for s in _CAP_SPAN_RE.findall(cleaned_q) if len(s.strip()) >= 2]
     words = [
-        w for w in _WORD_RE.findall(query) if w.lower() not in _QUERY_STOPWORDS and len(w) >= 3
+        w for w in _WORD_RE.findall(cleaned_q) if w.lower() not in _QUERY_STOPWORDS and len(w) >= 3
     ]
     seen: set[str] = set()
     ordered: list[str] = []

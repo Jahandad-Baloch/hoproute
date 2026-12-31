@@ -31,6 +31,7 @@ All five strategies below were evaluated apples-to-apples over a shared, dedupli
 * **H1 Validated (Retrieval & End-to-End Answer Quality):** On `dev` (`n=150`), `hybrid_rerank` beat `vector_hybrid` by **`+10.67` pts `Full-Support@10`** (**95% paired bootstrap CI `[+0.0467, +0.1667]`, `p = 0.001`**). On frozen `test` (`n=450`), `hybrid_rerank` beat `vector_hybrid` by **`+10.22` pts `Full-Support@10`** (`0.6200` vs. `0.5178`), **`+5.26` pts `Token F1`** (`0.6148` vs. `0.5622`), **`+4.00` pts `EM`** (`0.4911` vs. `0.4511`), and **`+3.77` pts `Faithfulness`** (`0.7444` vs. `0.7067`).
 * **H2 Validated (Latency Savings vs. Honest Routing Trade-Off):** The MLflow-registered `LightGBM` `@champion` router (`hoproute-router` v1) dispatched **`146` (`32.4%`)** queries to `vector_hybrid` (`graph_skip_rate`), **`111` (`24.7%`)** to `graph_only`, and **`193` (`42.9%`)** to `hybrid_rerank`—bypassing cross-encoder reranking on **`57.1%`** of traffic. This cut **p95 latency by 67.2% (`3.05×` faster: `2,827.3 ms` vs. `8,625.9 ms`)** and outperformed `vector_hybrid` by **`+7.11` pts `Full-Support@10`** and **`+2.25` pts `Token F1`**, while trailing `always-hybrid_rerank` by `-3.01` F1 points (`0.5847` vs. `0.6148`, slightly outside the aspirational `<= 2.0` F1 threshold).
 * **Pareto Discovery (`hybrid` without reranker):** Unreranked `hybrid` (`205.4 ms` p95) outperformed reranked `vector_hybrid` (`2,481.0 ms` p95) across every quality metric (`0.6044` Full-Support@10, `0.5904` F1, `0.7556` Faithfulness, `0.9689` Citation Precision) at **12.1× lower latency**—revealing that replacing the middle `graph_only` router branch (`0.5018` F1) with unreranked `hybrid` (`205 ms`, `0.5904` F1) is a high-leverage `v2.1` improvement.
+* **Calibrated Decision Judge:** On `100` human-annotated `dev` outputs (`68 / 32` split, `1` abstention), `nvidia/nemotron-3.5-decision-8b` improved from `75.0%` agreement (`κ = 0.5240`) at threshold `0.50` to **`82.0%` agreement (`κ = 0.6469`)** at threshold `0.90`.
 
 ---
 
@@ -185,6 +186,21 @@ hoproute/
     ├── unit/                       # 21 offline unit & CI regression tests (83%+ coverage)
     └── integration/                # Docker-backed FastAPI + Phoenix end-to-end test
 ```
+
+---
+
+## Visual Proofs
+
+### MLflow Frozen Test Comparison & Speed–Recall Pareto Frontier (`n = 450`)
+![MLflow v2.0 Benchmark Table](docs/images/mlflow_v2_table.png)
+![MLflow v2.0 Pareto Frontier](docs/images/mlflow_v2_pareto.png)
+
+### Neo4j Provenance-Verified Multi-Hop Subgraph
+![Neo4j Multi-Hop Subgraph](docs/images/neo4j_multihop_subgraph.png)
+
+### Arize Phoenix OpenInference Waterfall (`mlflow.run_id` Correlated)
+![Arize Phoenix Trace Waterfall](docs/images/phoenix_trace_waterfall.png)
+
 
 ---
 

@@ -48,7 +48,8 @@ def test_extract_query_features_and_rule_router() -> None:
     assert rule_based_router(comp_bridge) == RetrievalMode.HYBRID
 
     multi_cap = "Compare Alice Smith, Bob Jones, and Charlie Brown in Delta Force?"
-    assert rule_based_router(multi_cap) == RetrievalMode.GRAPH
+    # assert rule_based_router(multi_cap) == RetrievalMode.GRAPH
+    assert rule_based_router(multi_cap) == RetrievalMode.HYBRID_FAST
 
     assert extract_query_features("When was it founded?")[8] == 3.0
     assert extract_query_features("Which film is the oldest?")[3] == 1.0
@@ -71,7 +72,7 @@ def test_learned_router_predict_and_persistence(tmp_path: Path) -> None:
 
     r_noprob = LearnedRouter(_NoProbModel(), model_name="noprob_stub")
     mode2, conf2 = r_noprob.predict("Who founded Helios?")
-    assert mode2 == RetrievalMode.GRAPH
+    assert mode2 == RetrievalMode.HYBRID_FAST
     assert conf2 == 1.0
 
     # Save and reload real picklable sklearn estimator
@@ -105,13 +106,13 @@ def test_train_and_register_router_mocked_mlflow(
     train_labels = [
         RetrievalMode.VECTOR_HYBRID,
         RetrievalMode.VECTOR_HYBRID,
-        RetrievalMode.GRAPH,
+        RetrievalMode.HYBRID_FAST,
         RetrievalMode.HYBRID,
         RetrievalMode.HYBRID,
         RetrievalMode.HYBRID,
         RetrievalMode.VECTOR_HYBRID,
         RetrievalMode.HYBRID,
-        RetrievalMode.GRAPH,
+        RetrievalMode.HYBRID_FAST,
     ]
     val_qs = [
         "Where is Omega?",
@@ -120,7 +121,7 @@ def test_train_and_register_router_mocked_mlflow(
     ]
     val_labels = [
         RetrievalMode.VECTOR_HYBRID,
-        RetrievalMode.GRAPH,
+        RetrievalMode.HYBRID_FAST,
         RetrievalMode.HYBRID,
     ]
 

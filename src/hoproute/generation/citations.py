@@ -15,6 +15,25 @@ from hoproute.contracts.schemas import CitationCheckResult, RetrievedChunk
 _BRACKET_RE = re.compile(r"\[([^\[\]]+)\]")
 _ABSTAIN_PREFIX = "ABSTAIN:"
 
+_PROSE_ABSTAIN_MARKERS = (
+    "insufficient evidence",
+    "does not contain enough evidence",
+    "do not contain enough evidence",
+    "does not provide enough information",
+    "no information provided in the context",
+    "not enough information in the provided context",
+    "cannot be determined from the provided context",
+)
+
+
+def is_abstention(answer_text: str) -> bool:
+    low = answer_text.strip().lower()
+    if low.startswith(_ABSTAIN_PREFIX.lower()):
+        return True
+    if any(marker in low for marker in _PROSE_ABSTAIN_MARKERS):
+        return True
+    return low.startswith("no ") and "provided in the context" in low
+
 
 def extract_cited_chunk_ids(
     answer_text: str,
@@ -40,11 +59,6 @@ def strip_citations(answer_text: str) -> str:
     """Remove `[chunk_id]` brackets prior to EM/F1 answer scoring."""
     cleaned = _BRACKET_RE.sub("", answer_text)
     return re.sub(r"\s+", " ", cleaned).strip()
-
-
-def is_abstention(answer_text: str) -> bool:
-    low = answer_text.strip().lower()
-    return low.startswith(_ABSTAIN_PREFIX.lower()) or low == "insufficient evidence"
 
 
 def verify_citations(

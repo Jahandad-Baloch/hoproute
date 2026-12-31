@@ -21,7 +21,7 @@ from hoproute.contracts.schemas import NormalizedQuestion, RetrievalMode
 from hoproute.eval.ablation import load_questions_jsonl
 from hoproute.eval.metrics import full_support_recall_at_k
 from hoproute.graph.neo4j_store import Neo4jGraphStore
-from hoproute.retrieval import BaseRetriever, GraphRetriever, VectorRetriever
+from hoproute.retrieval import BaseRetriever, GraphRetriever, HybridRetriever, VectorRetriever
 from hoproute.router import train_and_register_router
 from hoproute.vector import DenseEncoder, QdrantVectorStore, SparseEncoder
 
@@ -29,16 +29,15 @@ from hoproute.vector import DenseEncoder, QdrantVectorStore, SparseEncoder
 def determine_cheapest_label(
     q: NormalizedQuestion,
     vector_ret: BaseRetriever,
-    graph_ret: BaseRetriever,
+    hybrid_fast_ret: BaseRetriever,
 ) -> RetrievalMode:
-    """Assign cheapest sufficient retrieval mode that achieves Full-Support Recall == 1.0."""
     v_hits = [c.chunk_id for c in vector_ret.retrieve(q.question, top_k=10)]
     if full_support_recall_at_k(v_hits, q.gold_chunk_ids, k=10) == 1.0:
         return RetrievalMode.VECTOR_HYBRID
 
-    g_hits = [c.chunk_id for c in graph_ret.retrieve(q.question, top_k=10)]
-    if full_support_recall_at_k(g_hits, q.gold_chunk_ids, k=10) == 1.0:
-        return RetrievalMode.GRAPH
+    hf_hits = [c.chunk_id for c in hybrid_fast_ret.retrieve(q.question, top_k=10)]
+    if full_support_recall_at_k(hf_hits, q.gold_chunk_ids, k=10) == 1.0:
+        return RetrievalMode.HYBRID_FAST
 
     return RetrievalMode.HYBRID
 
@@ -112,19 +111,20 @@ def main() -> int:
 
     vec_ret = VectorRetriever(vec_store, mode=RetrievalMode.VECTOR_HYBRID, rerank=False)
     graph_ret = GraphRetriever(graph_store, encoder=dense, max_hops=2)
+    hybrid_fast_ret = HybridRetriever(vec_ret, graph_ret, reranker=None)
 
     train_labels = get_or_generate_labels(
         train_qs,
-        Path("data/processed/router_train_labels.jsonl"),
+        Path("data/processed/router_train_labels_v21.jsonl"),
         vec_ret,
-        graph_ret,
+        hybrid_fast_ret,
         f"Labeling router_train ({len(train_qs)} Qs)",
     )
     val_labels = get_or_generate_labels(
         dev_qs,
-        Path("data/processed/router_dev_labels.jsonl"),
+        Path("data/processed/router_dev_labels_v21.jsonl"),
         vec_ret,
-        graph_ret,
+        hybrid_fast_ret,
         f"Labeling dev ({len(dev_qs)} Qs)",
     )
 
