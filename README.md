@@ -4,6 +4,8 @@
 ![Python 3.12](https://img.shields.io/badge/python-3.12-blue.svg)
 ![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)
 
+📄 **Technical Case Study:** [When Does GraphRAG Actually Pay Off? (Hashnode)](https://jbaloch.hashnode.dev/when-does-graphrag-pay-off-hoproute)
+
 **HopRoute** is a production-oriented hybrid retrieval and LLMOps platform built to answer two empirical engineering questions:
 
 1. **H1 (Retrieval Efficacy):** On multi-hop questions (2–4 hops), does combining **Qdrant** hybrid search (dense + neural sparse SPLADE + RRF) with **Neo4j** knowledge-graph traversal and cross-encoder reranking significantly outperform vector-only retrieval?
