@@ -787,3 +787,100 @@ flowchart TB
     style OBS fill:#2e1065,stroke:#a855f7,stroke-width:2px,color:#fff
 
 ```
+
+## Version 7
+```mermaid
+
+flowchart TB
+    CLIENT(["API Clients / Applications"])
+
+    subgraph SECURITY["01 · Control Plane & Security"]
+        VAULT[("Encrypted API<br/>Key Vault")]
+        IAM["JWT Auth → RBAC<br/>Tenant-Scoped Isolation"]
+        PII["PII Masking"]
+        AUDIT["Audit Trail"]
+
+        VAULT --> IAM
+        IAM --> PII
+        IAM --> AUDIT
+    end
+
+    subgraph GATEWAY["02 · Inference Gateway"]
+        ENTRY["Inference Gateway"]
+        ROUTER["Provider-Agnostic Router"]
+        REALTIME["Real-Time Inference"]
+        BATCH["Batch Inference"]
+        METER["Per-Call Token &<br/>Cost Metering"]
+
+        ENTRY --> ROUTER
+        ROUTER --> REALTIME
+        ROUTER --> BATCH
+        REALTIME --> METER
+        BATCH --> METER
+    end
+
+    subgraph PROVIDERS["03 · Model Provider Adapters"]
+        CLOUD["Cloud Providers<br/>Cohere · OpenAI<br/>Anthropic · Google Gemini"]
+        VLLM["Local vLLM"]
+    end
+
+    subgraph RELIABILITY["04 · Concurrency & Reliability"]
+        CI["Schema-Drift<br/>CI Gates"]
+        PG[("PostgreSQL")]
+        WORKERS["Job Queue · SKIP LOCKED<br/>Concurrent Workers"]
+        STREAM["LISTEN / NOTIFY<br/>Server-Sent Events (SSE)"]
+
+        CI -.-> PG
+        PG --> WORKERS
+        PG --> STREAM
+        WORKERS -.-> STREAM
+    end
+
+    subgraph OBS["05 · Observability"]
+        OTEL["OpenTelemetry (OTLP)"]
+        JAEGER["Jaeger Distributed Tracing"]
+
+        OTEL --> JAEGER
+    end
+
+    %% Primary request flow
+    CLIENT --> IAM
+    PII --> ENTRY
+
+    %% Provider routing
+    ROUTER --> CLOUD
+    ROUTER --> VLLM
+
+    %% Persistence, async batch & streaming
+    METER -->|"usage & cost"| PG
+    BATCH -.->|"enqueue"| WORKERS
+    STREAM -.->|"SSE stream"| CLIENT
+
+    %% Telemetry
+    AUDIT -.-> OTEL
+    ENTRY -.-> OTEL
+    WORKERS -.-> OTEL
+
+    %% Node styling
+    classDef external fill:#334155,stroke:#94a3b8,stroke-width:1.5px,color:#f8fafc
+    classDef security fill:#1e3a8a,stroke:#60a5fa,stroke-width:1.5px,color:#eff6ff
+    classDef gateway fill:#065f46,stroke:#34d399,stroke-width:1.5px,color:#ecfdf5
+    classDef provider fill:#1e293b,stroke:#94a3b8,stroke-width:1.5px,color:#f8fafc
+    classDef reliability fill:#78350f,stroke:#fbbf24,stroke-width:1.5px,color:#fef3c7
+    classDef observability fill:#581c87,stroke:#c084fc,stroke-width:1.5px,color:#faf5ff
+
+    class CLIENT external
+    class VAULT,IAM,PII,AUDIT security
+    class ENTRY,ROUTER,REALTIME,BATCH,METER gateway
+    class CLOUD,VLLM provider
+    class CI,PG,WORKERS,STREAM reliability
+    class OTEL,JAEGER observability
+
+    %% Subgraph styling
+    style SECURITY fill:#0f172a,stroke:#3b82f6,stroke-width:2px,color:#93c5fd
+    style GATEWAY fill:#052e25,stroke:#10b981,stroke-width:2px,color:#6ee7b7
+    style PROVIDERS fill:#111827,stroke:#64748b,stroke-width:2px,color:#cbd5e1
+    style RELIABILITY fill:#451a03,stroke:#eab308,stroke-width:2px,color:#fde68a
+    style OBS fill:#2e1065,stroke:#a855f7,stroke-width:2px,color:#d8b4fe
+
+```
