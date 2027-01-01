@@ -462,7 +462,6 @@ flowchart TB
 
 ## Version 5
 ```marmaid
-
 flowchart TB
 
     CLIENT(["API Clients / Applications"])
@@ -626,7 +625,6 @@ flowchart TB
 
 ## Version 6
 ```mermaid
-
 flowchart TB
 
     CLIENT(["API Clients / Applications"])
