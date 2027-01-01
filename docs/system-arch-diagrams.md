@@ -310,6 +310,7 @@ flowchart TB
 
 ## Version 4
 ```mermaid
+
 flowchart TB
 
     CLIENT(["API Clients / Applications"])
@@ -457,4 +458,333 @@ flowchart TB
     style STREAMING fill:#713f12,stroke:#ca8a04,color:#fff
 
     style OBS fill:#2e1065,stroke:#a855f7,stroke-width:2px,color:#fff
+```
+
+## Version 5
+```marmaid
+
+flowchart TB
+
+    CLIENT(["API Clients / Applications"])
+
+    subgraph SECURITY["01 · CONTROL PLANE & SECURITY"]
+        direction TB
+
+        subgraph IDENTITY["IDENTITY & ACCESS"]
+            direction LR
+            AUTH["JWT Authentication"]
+            RBAC["RBAC Authorization"]
+            TENANT["Tenant-Scoped Isolation"]
+            AUTH --> RBAC --> TENANT
+        end
+
+        subgraph PROTECTION["DATA PROTECTION"]
+            direction LR
+            VAULT[("Encrypted API Key Vault")]
+            PII["PII Masking"]
+            AUDIT["Audit Trail"]
+        end
+
+        VAULT --> TENANT
+        TENANT --> PII
+        TENANT --> AUDIT
+    end
+
+    %% TOP TIER: INFERENCE + PROVIDERS
+    subgraph TOP_TIER[" "]
+        direction LR
+
+        subgraph GATEWAY["02 · INFERENCE GATEWAY"]
+            direction TB
+            ENTRY["Inference Gateway"]
+            ROUTER["Provider-Agnostic Router"]
+
+            subgraph MODES["EXECUTION MODES"]
+                direction LR
+                REALTIME["Real-Time Inference"]
+                BATCH["Batch Inference"]
+            end
+
+            METER["Token & Cost Metering"]
+
+            ENTRY --> ROUTER
+            ROUTER --> REALTIME
+            ROUTER --> BATCH
+            REALTIME --> METER
+            BATCH --> METER
+        end
+
+        subgraph PROVIDERS["03 · MODEL PROVIDER ADAPTERS"]
+            direction TB
+
+            subgraph CLOUD["CLOUD PROVIDERS"]
+                direction LR
+                CO["Cohere"]
+                OA["OpenAI"]
+                AN["Anthropic"]
+                GE["Google Gemini"]
+            end
+
+            VLLM["Local vLLM"]
+        end
+    end
+
+    %% BOTTOM TIER: RELIABILITY + OBSERVABILITY
+    subgraph BOTTOM_TIER[" "]
+        direction LR
+
+        subgraph RELIABILITY["04 · CONCURRENCY & RELIABILITY"]
+            direction TB
+            PG[("PostgreSQL")]
+
+            subgraph PROCESSING["ASYNC PROCESSING"]
+                direction LR
+                QUEUE["Job Queue"]
+                LOCK["SKIP LOCKED"]
+                WORKER["Concurrent Workers"]
+                QUEUE --> LOCK --> WORKER
+            end
+
+            subgraph STREAMING["REAL-TIME STREAMING"]
+                direction LR
+                NOTIFY["LISTEN / NOTIFY"]
+                SSE["Server-Sent Events"]
+                NOTIFY --> SSE
+            end
+
+            CI["Schema-Drift CI Gates"]
+
+            PG --> QUEUE
+            PG --> NOTIFY
+            CI -.-> PG
+        end
+
+        subgraph OBS["05 · OBSERVABILITY"]
+            direction TB
+            OTEL["OpenTelemetry"]
+            JAEGER["Jaeger Distributed Tracing"]
+            OTEL --> JAEGER
+        end
+    end
+
+    %% PRIMARY CONNECTIONS
+    CLIENT --> AUTH
+    PII --> ENTRY
+
+    ROUTER --> CO
+    ROUTER --> OA
+    ROUTER --> AN
+    ROUTER --> GE
+    ROUTER --> VLLM
+
+    %% INFRASTRUCTURE
+    METER --> PG
+    BATCH -.-> QUEUE
+    WORKER -.-> NOTIFY
+    SSE -.-> CLIENT
+
+    %% TELEMETRY
+    ENTRY -.-> OTEL
+    AUDIT -.-> OTEL
+    WORKER -.-> OTEL
+
+    %% COLORS
+    classDef security fill:#172554,stroke:#3b82f6,color:#eff6ff
+    classDef inference fill:#064e3b,stroke:#10b981,color:#ecfdf5
+    classDef provider fill:#1e293b,stroke:#64748b,color:#f8fafc
+    classDef reliability fill:#713f12,stroke:#eab308,color:#fefce8
+    classDef observability fill:#581c87,stroke:#a855f7,color:#faf5ff
+    classDef external fill:#334155,stroke:#94a3b8,color:#ffffff
+
+    class AUTH,RBAC,TENANT,VAULT,PII,AUDIT security
+    class ENTRY,ROUTER,REALTIME,BATCH,METER inference
+    class CO,OA,AN,GE,VLLM provider
+    class PG,QUEUE,LOCK,WORKER,NOTIFY,SSE,CI reliability
+    class OTEL,JAEGER observability
+    class CLIENT external
+
+    style SECURITY fill:#0f172a,stroke:#3b82f6,stroke-width:2px,color:#fff
+    style IDENTITY fill:#172554,stroke:#3b82f6,color:#fff
+    style PROTECTION fill:#172554,stroke:#3b82f6,color:#fff
+
+    style TOP_TIER fill:transparent,stroke:transparent
+    style BOTTOM_TIER fill:transparent,stroke:transparent
+
+    style GATEWAY fill:#052e25,stroke:#10b981,stroke-width:2px,color:#fff
+    style MODES fill:#064e3b,stroke:#34d399,color:#fff
+
+    style PROVIDERS fill:#111827,stroke:#64748b,stroke-width:2px,color:#fff
+    style CLOUD fill:#1e293b,stroke:#64748b,color:#fff
+
+    style RELIABILITY fill:#422006,stroke:#eab308,stroke-width:2px,color:#fff
+    style PROCESSING fill:#713f12,stroke:#ca8a04,color:#fff
+    style STREAMING fill:#713f12,stroke:#ca8a04,color:#fff
+
+    style OBS fill:#2e1065,stroke:#a855f7,stroke-width:2px,color:#fff
+
+```
+
+## Version 6
+```mermaid
+
+flowchart TB
+
+    CLIENT(["API Clients / Applications"])
+
+    subgraph SECURITY["01 · CONTROL PLANE & SECURITY"]
+        direction TB
+
+        subgraph IDENTITY["IDENTITY & ACCESS"]
+            direction LR
+            AUTH["JWT Authentication"]
+            RBAC["RBAC Authorization"]
+            TENANT["Tenant-Scoped Isolation"]
+            AUTH --> RBAC --> TENANT
+        end
+
+        subgraph PROTECTION["DATA PROTECTION"]
+            direction LR
+            VAULT[("Encrypted API Key Vault")]
+            PII["PII Masking"]
+            AUDIT["Audit Trail"]
+        end
+
+        VAULT --> TENANT
+        TENANT --> PII
+        TENANT --> AUDIT
+    end
+
+    subgraph GATEWAY["02 · INFERENCE GATEWAY"]
+        direction TB
+
+        ENTRY["Inference Gateway"]
+        ROUTER["Provider-Agnostic Router"]
+
+        subgraph MODES["EXECUTION MODES"]
+            direction LR
+            REALTIME["Real-Time Inference"]
+            BATCH["Batch Inference"]
+        end
+
+        METER["Token & Cost Metering"]
+
+        ENTRY --> ROUTER
+        ROUTER --> REALTIME
+        ROUTER --> BATCH
+        REALTIME --> METER
+        BATCH --> METER
+    end
+
+    %% LOWER TIER
+    subgraph LOWER[" "]
+        direction LR
+
+        %% LEFT: RELIABILITY
+        subgraph RELIABILITY["04 · CONCURRENCY & RELIABILITY"]
+            direction TB
+
+            PG[("PostgreSQL")]
+
+            subgraph PROCESSING["ASYNC PROCESSING"]
+                direction LR
+                QUEUE["Job Queue"]
+                LOCK["SKIP LOCKED"]
+                WORKER["Concurrent Workers"]
+                QUEUE --> LOCK --> WORKER
+            end
+
+            subgraph STREAMING["REAL-TIME STREAMING"]
+                direction LR
+                NOTIFY["LISTEN / NOTIFY"]
+                SSE["Server-Sent Events"]
+                NOTIFY --> SSE
+            end
+
+            CI["Schema-Drift CI Gates"]
+
+            PG --> QUEUE
+            PG --> NOTIFY
+            CI -.-> PG
+        end
+
+        %% RIGHT: PROVIDERS + OBSERVABILITY
+        subgraph RIGHT[" "]
+            direction TB
+
+            subgraph PROVIDERS["03 · MODEL PROVIDER ADAPTERS"]
+                direction TB
+
+                subgraph CLOUD["CLOUD PROVIDERS"]
+                    direction LR
+                    CO["Cohere"]
+                    OA["OpenAI"]
+                    AN["Anthropic"]
+                    GE["Google Gemini"]
+                end
+
+                VLLM["Local vLLM"]
+            end
+
+            subgraph OBS["05 · OBSERVABILITY"]
+                direction TB
+                OTEL["OpenTelemetry"]
+                JAEGER["Jaeger Distributed Tracing"]
+                OTEL --> JAEGER
+            end
+        end
+    end
+
+    %% CONNECTIONS
+    CLIENT --> AUTH
+    PII --> ENTRY
+
+    ROUTER --> CO
+    ROUTER --> OA
+    ROUTER --> AN
+    ROUTER --> GE
+    ROUTER --> VLLM
+
+    METER --> PG
+    BATCH -.-> QUEUE
+    WORKER -.-> NOTIFY
+    SSE -.-> CLIENT
+
+    ENTRY -.-> OTEL
+    AUDIT -.-> OTEL
+    WORKER -.-> OTEL
+
+    %% COLORS
+    classDef security fill:#172554,stroke:#3b82f6,color:#eff6ff
+    classDef inference fill:#064e3b,stroke:#10b981,color:#ecfdf5
+    classDef provider fill:#1e293b,stroke:#64748b,color:#f8fafc
+    classDef reliability fill:#713f12,stroke:#eab308,color:#fefce8
+    classDef observability fill:#581c87,stroke:#a855f7,color:#faf5ff
+    classDef external fill:#334155,stroke:#94a3b8,color:#ffffff
+
+    class AUTH,RBAC,TENANT,VAULT,PII,AUDIT security
+    class ENTRY,ROUTER,REALTIME,BATCH,METER inference
+    class CO,OA,AN,GE,VLLM provider
+    class PG,QUEUE,LOCK,WORKER,NOTIFY,SSE,CI reliability
+    class OTEL,JAEGER observability
+    class CLIENT external
+
+    style SECURITY fill:#0f172a,stroke:#3b82f6,stroke-width:2px,color:#fff
+    style IDENTITY fill:#172554,stroke:#3b82f6,color:#fff
+    style PROTECTION fill:#172554,stroke:#3b82f6,color:#fff
+
+    style GATEWAY fill:#052e25,stroke:#10b981,stroke-width:2px,color:#fff
+    style MODES fill:#064e3b,stroke:#34d399,color:#fff
+
+    style LOWER fill:transparent,stroke:transparent
+    style RIGHT fill:transparent,stroke:transparent
+
+    style RELIABILITY fill:#422006,stroke:#eab308,stroke-width:2px,color:#fff
+    style PROCESSING fill:#713f12,stroke:#ca8a04,color:#fff
+    style STREAMING fill:#713f12,stroke:#ca8a04,color:#fff
+
+    style PROVIDERS fill:#111827,stroke:#64748b,stroke-width:2px,color:#fff
+    style CLOUD fill:#1e293b,stroke:#64748b,color:#fff
+
+    style OBS fill:#2e1065,stroke:#a855f7,stroke-width:2px,color:#fff
+
 ```
