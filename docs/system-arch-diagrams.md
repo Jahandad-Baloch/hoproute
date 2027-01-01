@@ -307,3 +307,154 @@ flowchart TB
 
     style OBS fill:#2e1065,stroke:#a855f7,stroke-width:2px,color:#fff
 ```
+
+## Version 4
+```mermaid
+flowchart TB
+
+    CLIENT(["API Clients / Applications"])
+
+    %% 01 - SECURITY
+    subgraph SECURITY["01 · CONTROL PLANE & SECURITY"]
+        direction TB
+
+        subgraph IDENTITY["IDENTITY & ACCESS"]
+            direction LR
+            AUTH["JWT Authentication"]
+            RBAC["RBAC Authorization"]
+            TENANT["Tenant-Scoped Isolation"]
+            AUTH --> RBAC --> TENANT
+        end
+
+        subgraph PROTECTION["DATA PROTECTION & GOVERNANCE"]
+            direction LR
+            VAULT[("Encrypted API Key Vault")]
+            PII["PII Masking"]
+            AUDIT["Audit Trail"]
+        end
+
+        VAULT --> TENANT
+        TENANT --> PII
+        TENANT --> AUDIT
+    end
+
+    %% 02 - INFERENCE
+    subgraph GATEWAY["02 · INFERENCE GATEWAY"]
+        direction TB
+
+        ENTRY["Inference Gateway"]
+        ROUTER["Provider-Agnostic Router"]
+
+        subgraph EXECUTION["EXECUTION MODES"]
+            direction LR
+            REALTIME["Real-Time Inference"]
+            BATCH["Batch Inference"]
+        end
+
+        METER["Per-Call Token & Cost Metering"]
+
+        ENTRY --> ROUTER
+        ROUTER --> REALTIME
+        ROUTER --> BATCH
+        REALTIME --> METER
+        BATCH --> METER
+    end
+
+    %% 03 - PROVIDERS
+    subgraph PROVIDERS["03 · MODEL PROVIDER ADAPTERS"]
+        direction TB
+
+        subgraph CLOUD["CLOUD PROVIDERS"]
+            direction LR
+            CO["Cohere"]
+            OA["OpenAI"]
+            AN["Anthropic"]
+            GE["Google Gemini"]
+        end
+
+        VLLM["Local vLLM"]
+    end
+
+    %% 04 - RELIABILITY
+    subgraph RELIABILITY["04 · CONCURRENCY & RELIABILITY"]
+        direction TB
+
+        PG[("PostgreSQL")]
+
+        subgraph PROCESSING["ASYNC PROCESSING"]
+            direction LR
+            QUEUE["Job Queue"]
+            LOCK["SKIP LOCKED"]
+            WORKER["Concurrent Workers"]
+            QUEUE --> LOCK --> WORKER
+        end
+
+        subgraph STREAMING["REAL-TIME STREAMING"]
+            direction LR
+            NOTIFY["LISTEN / NOTIFY"]
+            SSE["Server-Sent Events"]
+            NOTIFY --> SSE
+        end
+
+        CI["Schema-Drift CI Gates"]
+
+        PG --> QUEUE
+        PG --> NOTIFY
+        CI -.-> PG
+    end
+
+    %% 05 - OBSERVABILITY
+    subgraph OBS["05 · OBSERVABILITY"]
+        direction LR
+        OTEL["OpenTelemetry"]
+        JAEGER["Jaeger Distributed Tracing"]
+        OTEL --> JAEGER
+    end
+
+    %% PRIMARY ARCHITECTURE FLOW
+    CLIENT --> AUTH
+    PII --> ENTRY
+    ROUTER --> PROVIDERS
+
+    %% INFRASTRUCTURE INTEGRATIONS
+    METER --> PG
+    BATCH -.-> QUEUE
+    WORKER -.-> NOTIFY
+    SSE --> CLIENT
+
+    %% OBSERVABILITY INTEGRATION
+    ENTRY -.-> OTEL
+    AUDIT -.-> OTEL
+    WORKER -.-> OTEL
+
+    %% STYLING
+    classDef security fill:#172554,stroke:#3b82f6,color:#eff6ff
+    classDef inference fill:#064e3b,stroke:#10b981,color:#ecfdf5
+    classDef provider fill:#1e293b,stroke:#64748b,color:#f8fafc
+    classDef reliability fill:#713f12,stroke:#eab308,color:#fefce8
+    classDef observability fill:#581c87,stroke:#a855f7,color:#faf5ff
+    classDef external fill:#334155,stroke:#94a3b8,color:#ffffff
+
+    class AUTH,RBAC,TENANT,VAULT,PII,AUDIT security
+    class ENTRY,ROUTER,REALTIME,BATCH,METER inference
+    class CO,OA,AN,GE,VLLM provider
+    class PG,QUEUE,LOCK,WORKER,NOTIFY,SSE,CI reliability
+    class OTEL,JAEGER observability
+    class CLIENT external
+
+    style SECURITY fill:#0f172a,stroke:#3b82f6,stroke-width:2px,color:#fff
+    style IDENTITY fill:#172554,stroke:#3b82f6,color:#fff
+    style PROTECTION fill:#172554,stroke:#3b82f6,color:#fff
+
+    style GATEWAY fill:#052e25,stroke:#10b981,stroke-width:2px,color:#fff
+    style EXECUTION fill:#064e3b,stroke:#34d399,color:#fff
+
+    style PROVIDERS fill:#111827,stroke:#64748b,stroke-width:2px,color:#fff
+    style CLOUD fill:#1e293b,stroke:#64748b,color:#fff
+
+    style RELIABILITY fill:#422006,stroke:#eab308,stroke-width:2px,color:#fff
+    style PROCESSING fill:#713f12,stroke:#ca8a04,color:#fff
+    style STREAMING fill:#713f12,stroke:#ca8a04,color:#fff
+
+    style OBS fill:#2e1065,stroke:#a855f7,stroke-width:2px,color:#fff
+```
