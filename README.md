@@ -46,30 +46,105 @@ Evaluated over a shared, deduplicated **12,970-chunk** Wikipedia corpus (`MuSiQu
 
 ```mermaid
 flowchart TB
-    subgraph OFFLINE["Offline Ingestion, Verification & Router Training"]
-        DS["MuSiQue + 2WikiMultihopQA + HotpotQA<br/>(600 train / 150 dev / 450 test + 12,970 chunks)"]
-        DS -->|"FastEmbed ONNX<br/>Granite-Small-R2 + SPLADE++"| QD[("Qdrant<br/>hoproute_chunks_prod")]
-        DS -->|"OpenRouter OpenAI SDK<br/>ling-3.0-flash, pack=5, effort=none"| EXT["LLM Triple Extractor"]
-        EXT --> GATE["Deterministic Grounding Gate<br/>(81,422 verified / 890 rejected = 98.9%)"]
-        GATE --> ER["Two-Stage Entity Resolution<br/>(Normalized Aliases + Blocked Cosine >= 0.90)"]
-        ER --> NJ[("Neo4j 2026.10.2<br/>48,850 Entities | 77,395 Edges | 100% Provenance")]
-        RT["router_train (600 Qs)"] -->|"Cheapest Sufficient Path"| TRAIN["Rule vs LogReg vs LightGBM"]
-        TRAIN -->|"Register & Promote"| MLF[("MLflow Registry<br/>hoproute-router@champion")]
+    subgraph INGEST["01 · Offline Ingestion, Verification and Dual Storage"]
+        direction TB
+        DS["<b>Benchmark Datasets</b><br/>MuSiQue · 2Wiki · HotpotQA<br/>600 train · 150 dev · 450 test<br/>12,970 deduplicated chunks"]
+
+        VINDEX["<b>FastEmbed ONNX</b><br/>Granite-Small-R2 (384d)<br/>+ SPLADE++ Neural Sparse"]
+        QD[("<b>Qdrant v1.20.3</b><br/>hoproute_chunks_prod")]
+
+        EXT["<b>OpenRouter Extractor</b><br/>ling-3.0-flash<br/>pack=5 · effort=none"]
+        GATE["<b>Grounding Gate</b><br/>81,422 verified (98.9%)<br/>890 rejected"]
+        ER["<b>Entity Resolution</b><br/>Aliases + Cosine ≥ 0.90"]
+        NJ[("<b>Neo4j 2026.10.2</b><br/>48,850 Entities · 77,395 Edges<br/>100% source_chunk_id")]
+
+        DS --> VINDEX --> QD
+        DS --> EXT --> GATE --> ER --> NJ
     end
 
-    subgraph ONLINE["Online Serving, Citation Verification & Observability"]
-        Q["POST /query (FastAPI)"] --> ROUTER["LearnedRouter (@champion)<br/>< 1 ms, 11 zero-LLM features"]
-        ROUTER -->|"vector_hybrid"| QD
-        ROUTER -->|"graph"| NJ
-        ROUTER -->|"hybrid"| HYB["Weighted RRF + Cross-Encoder<br/>(jina-reranker-v1-turbo-en)"]
-        QD --> HYB
-        NJ --> HYB
-        QD --> GEN["GroundedGenerator +<br/>Deterministic CitationVerifier / Abstention"]
-        NJ --> GEN
-        HYB --> GEN
-        GEN -->|"OpenRouter /api/v1/decisions"| JUDGE["Decision Judge<br/>(nemotron-3.5-decision-8b)"]
-        Q -.->|"OpenInference OTLP/HTTP<br/>tagged with mlflow.run_id"| PHX[("Arize Phoenix<br/>Traces & OOD Drift")]
+    subgraph LIFECYCLE["02 · Router Training and MLflow Registry"]
+        direction LR
+        RT["<b>Oracle Labeling</b><br/>600 train + 150 dev<br/>vector → hybrid_fast → hybrid"]
+        TRAIN["<b>Router Training</b><br/>Rule vs LogReg vs LightGBM<br/>11 zero-LLM features"]
+        MLF[("<b>MLflow 3.18.1 Registry</b><br/>hoproute-router@champion v2<br/>Val F1: 0.524 · Skip: 32%")]
+
+        RT --> TRAIN --> MLF
     end
+
+    subgraph SERVING["03 · Online Adaptive Serving and Verification (FastAPI)"]
+        direction TB
+        CLIENT(["<b>Client / curl / drift_ood.jsonl</b>"])
+        API["<b>FastAPI Endpoint</b><br/>POST /query · GET /health"]
+        ROUTER["<b>LearnedRouter (@champion v2)</b><br/>sub-1ms · 33.6% graph skip<br/>60.4% rerank skip"]
+
+        VEC["<b>Vector Hybrid</b><br/>Qdrant Dense + SPLADE<br/>~50 ms"]
+        HYB_FAST["<b>Hybrid Fast</b><br/>Qdrant + Neo4j RRF<br/>259 ms p95"]
+        HYB_RERANK["<b>Hybrid + Rerank</b><br/>RRF + jina-reranker-v1-turbo<br/>2.8 s p95 · cand=15"]
+
+        GEN["<b>GroundedGenerator</b><br/>OpenAI SDK → OpenRouter<br/>nemotron-3.5-lightning<br/>L1 SQLite + L2 Edge Cache"]
+        CIT["<b>CitationVerifier</b><br/>Inline [chunk_id] check<br/>and Missing-Hop Abstention"]
+
+        CLIENT --> API --> ROUTER
+        ROUTER -->|"33.6%"| VEC
+        ROUTER -->|"26.9%"| HYB_FAST
+        ROUTER -->|"39.6%"| HYB_RERANK
+        VEC --> GEN
+        HYB_FAST --> GEN
+        HYB_RERANK --> GEN
+        GEN --> CIT
+    end
+
+    subgraph EVALCI["04 · Evaluation, Calibration and CI Gate"]
+        direction TB
+        EVAL["<b>Benchmark Harness</b><br/>run_eval.py (test n=450)<br/>Recall · F1 · Bootstrap CI"]
+        JUDGE["<b>Decision Judge</b><br/>/api/v1/decisions<br/>nemotron-3.5-decision-8b<br/>κ = 0.6469 @ 0.90"]
+        CI["<b>GitHub Actions CI</b><br/>ruff · mypy --strict<br/>pytest (81%) · regression"]
+
+        EVAL --> JUDGE
+        CI -.->|"gates"| EVAL
+    end
+
+    subgraph OBS["05 · Runtime Observability and Drift"]
+        direction TB
+        OTEL["<b>OpenInference OTLP</b><br/>HTTP :6006 · Spans:<br/>CHAIN → GUARDRAIL →<br/>RETRIEVER → LLM"]
+        PHX[("<b>Arize Phoenix v22.1.0</b><br/>Project: hoproute<br/>Waterfalls and OOD Drift")]
+
+        OTEL --> PHX
+    end
+
+    %% Strict downward cross-layer links (enforces 01 -> 02 -> 03 -> 04/05 order)
+    QD -.->|"label + search"| RT
+    NJ -.->|"label + search"| RT
+    MLF -.->|"load @champion + run_id"| ROUTER
+    QD -.->|"dense + SPLADE"| VEC
+    QD -.->|"RRF"| HYB_FAST
+    NJ -.->|"1-2 hop Cypher"| HYB_FAST
+    QD -.->|"RRF"| HYB_RERANK
+    NJ -.->|"1-2 hop Cypher"| HYB_RERANK
+    CIT -.->|"offline test eval"| EVAL
+    CIT -.->|"spans + mlflow.run_id"| OTEL
+
+    %% Node styling
+    classDef external fill:#334155,stroke:#94a3b8,stroke-width:1.5px,color:#f8fafc
+    classDef ingest fill:#1e3a8a,stroke:#60a5fa,stroke-width:1.5px,color:#eff6ff
+    classDef lifecycle fill:#78350f,stroke:#fbbf24,stroke-width:1.5px,color:#fef3c7
+    classDef serving fill:#065f46,stroke:#34d399,stroke-width:1.5px,color:#ecfdf5
+    classDef evalci fill:#1e293b,stroke:#94a3b8,stroke-width:1.5px,color:#f8fafc
+    classDef obs fill:#581c87,stroke:#c084fc,stroke-width:1.5px,color:#faf5ff
+
+    class CLIENT external
+    class DS,VINDEX,QD,EXT,GATE,ER,NJ ingest
+    class RT,TRAIN,MLF lifecycle
+    class API,ROUTER,VEC,HYB_FAST,HYB_RERANK,GEN,CIT serving
+    class EVAL,JUDGE,CI evalci
+    class OTEL,PHX obs
+
+    %% Subgraph styling
+    style INGEST fill:#0f172a,stroke:#3b82f6,stroke-width:2px,color:#93c5fd
+    style LIFECYCLE fill:#451a03,stroke:#eab308,stroke-width:2px,color:#fde68a
+    style SERVING fill:#052e25,stroke:#10b981,stroke-width:2px,color:#6ee7b7
+    style EVALCI fill:#111827,stroke:#64748b,stroke-width:2px,color:#cbd5e1
+    style OBS fill:#2e1065,stroke:#a855f7,stroke-width:2px,color:#d8b4fe
 ```
 
 ### Complementary Tool Boundaries: MLflow vs. Arize Phoenix
