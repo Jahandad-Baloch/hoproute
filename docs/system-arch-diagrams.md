@@ -884,3 +884,97 @@ flowchart TB
     style OBS fill:#2e1065,stroke:#a855f7,stroke-width:2px,color:#d8b4fe
 
 ```
+
+## Version 8
+
+```mermaid
+flowchart TB
+    subgraph INGEST["01 · Offline Ingestion, Verification & Dual Indexing"]
+        DS["MuSiQue + 2WikiMultihopQA + HotpotQA<br/>(600 train / 150 dev / 450 test · 12,970 chunks)"]
+        VINDEX["FastEmbed ONNX<br/>Granite-Small-R2 (384d) + SPLADE++"]
+        QD[("Qdrant v1.20.3<br/>hoproute_chunks_prod")]
+        EXT["OpenRouter Extractor<br/>ling-3.0-flash · pack=5 · effort=none"]
+        GATE["Deterministic Grounding Gate<br/>(81,422 verified / 890 rejected · 98.9%)"]
+        ER["Two-Stage Entity Resolution<br/>(Aliases + Blocked Cosine >= 0.90)"]
+        NJ[("Neo4j 2026.10.2<br/>48,850 Entities · 77,395 Edges · 100% Prov")]
+
+        DS --> VINDEX --> QD
+        DS --> EXT --> GATE --> ER --> NJ
+    end
+
+    subgraph LIFECYCLE["02 · Router Training & MLflow Registry"]
+        RT["router_train (600 Qs) + dev (150 Qs)<br/>Oracle: vector < hybrid_fast < hybrid"]
+        TRAIN["Rule vs LogReg vs LightGBM<br/>(11 zero-LLM query features)"]
+        MLF[("MLflow 3.18.1 Registry<br/>hoproute-router@champion (v2)")]
+
+        RT --> TRAIN --> MLF
+    end
+
+    subgraph SERVING["03 · Online Adaptive Serving & Verification (FastAPI)"]
+        CLIENT(["Client / curl / simulate_drift.py"])
+        API["POST /query · FastAPI"]
+        ROUTER["LearnedRouter (@champion v2)<br/>sub-1ms · 33.6% graph skip · 60.4% rerank skip"]
+        HYB_FAST["Weighted RRF Fusion<br/>(Unreranked · 259ms p95)"]
+        HYB_RERANK["Weighted RRF + Cross-Encoder<br/>(jina-reranker-v1-turbo-en · cand=15)"]
+        GEN["GroundedGenerator<br/>OpenAI SDK -> OpenRouter (nemotron-3.5-lightning)<br/>+ L1 SQLite / L2 Edge Cache"]
+        CIT["Deterministic CitationVerifier<br/>& Missing-Hop Abstention"]
+
+        CLIENT -->|"query / drift_ood.jsonl"| API
+        API --> ROUTER
+        ROUTER -->|"vector_hybrid (33.6%)"| QD
+        ROUTER -->|"hybrid_fast (26.9%)"| HYB_FAST
+        ROUTER -->|"hybrid (39.6%)"| HYB_RERANK
+        QD --> HYB_FAST
+        NJ --> HYB_FAST
+        QD --> HYB_RERANK
+        NJ --> HYB_RERANK
+        QD --> GEN
+        HYB_FAST --> GEN
+        HYB_RERANK --> GEN
+        GEN --> CIT
+        CIT -->|"QueryResponse"| CLIENT
+    end
+
+    subgraph EVALCI["04 · Evaluation, Judge Calibration & CI Gate"]
+        EVAL["run_eval.py (Frozen test, n=450)<br/>Recall@10 · Full-Support@10 · EM/F1 · Bootstrap CI"]
+        JUDGE["Decision Judge (/api/v1/decisions)<br/>nemotron-3.5-decision-8b · kappa=0.6469 @ 0.90"]
+        CI["GitHub Actions CI Gate<br/>ruff · mypy --strict · pytest (81% cov) · regression"]
+
+        EVAL --> JUDGE
+    end
+
+    subgraph OBS["05 · Runtime Observability & Drift"]
+        OTEL["OpenInference OTLP/HTTP (:6006)<br/>CHAIN -> GUARDRAIL -> RETRIEVER -> LLM"]
+        PHX[("Arize Phoenix v22.1.0<br/>Project: hoproute · Waterfalls & OOD Drift")]
+
+        OTEL --> PHX
+    end
+
+    %% Cross-layer links
+    MLF -.->|"load @champion + run_id"| ROUTER
+    EVAL -.->|"log metrics & eval.json"| MLF
+    API -.->|"spans + mlflow.run_id"| OTEL
+
+    %% Node styling
+    classDef external fill:#334155,stroke:#94a3b8,stroke-width:1.5px,color:#f8fafc
+    classDef ingest fill:#1e3a8a,stroke:#60a5fa,stroke-width:1.5px,color:#eff6ff
+    classDef lifecycle fill:#78350f,stroke:#fbbf24,stroke-width:1.5px,color:#fef3c7
+    classDef serving fill:#065f46,stroke:#34d399,stroke-width:1.5px,color:#ecfdf5
+    classDef evalci fill:#1e293b,stroke:#94a3b8,stroke-width:1.5px,color:#f8fafc
+    classDef obs fill:#581c87,stroke:#c084fc,stroke-width:1.5px,color:#faf5ff
+
+    class CLIENT external
+    class DS,VINDEX,QD,EXT,GATE,ER,NJ ingest
+    class RT,TRAIN,MLF lifecycle
+    class API,ROUTER,HYB_FAST,HYB_RERANK,GEN,CIT serving
+    class EVAL,JUDGE,CI evalci
+    class OTEL,PHX obs
+
+    %% Subgraph styling
+    style INGEST fill:#0f172a,stroke:#3b82f6,stroke-width:2px,color:#93c5fd
+    style LIFECYCLE fill:#451a03,stroke:#eab308,stroke-width:2px,color:#fde68a
+    style SERVING fill:#052e25,stroke:#10b981,stroke-width:2px,color:#6ee7b7
+    style EVALCI fill:#111827,stroke:#64748b,stroke-width:2px,color:#cbd5e1
+    style OBS fill:#2e1065,stroke:#a855f7,stroke-width:2px,color:#d8b4fe
+
+```
