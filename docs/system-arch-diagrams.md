@@ -885,7 +885,7 @@ flowchart TB
 
 ```
 
-## Version 8
+## Version 8 System Architecture
 
 ```mermaid
 flowchart TB
